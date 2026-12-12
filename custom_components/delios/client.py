@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 from typing import Any, Optional
 
 import aiohttp
-from .const import ERRORS
 from attr import dataclass
-from datetime import datetime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import aiohttp_client
+from homeassistant.util import dt as dt_util
+
+from .const import ERRORS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -212,20 +214,28 @@ class AlarmsData:
     """Alarms data from Delios Web Server."""
 
     def __init__(self, data: dict) -> None:
-        """Initialize alarms data from JSON."""
-        if "alarms" in data and isinstance(data["alarms"], list):
-            self.alarms = [
-                {
-                    "code": alarm["desc"],
-                    "description": (
-                        ERRORS[alarm["desc"]]
-                        if alarm["desc"] in ERRORS
-                        else ERRORS["E999"]
-                    ),
-                    "date": datetime.fromtimestamp(int(alarm["timestamp"]) / 1000),
-                }
-                for alarm in data["alarms"]
-            ]
+        """Initialize alarms data from JSON, most recent alarm first."""
+        self.alarms = []
+        if isinstance(data.get("alarms"), list):
+            for alarm in data["alarms"]:
+                try:
+                    code = str(alarm["desc"]).strip()
+                    timestamp = int(alarm["timestamp"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                # The web UI hides these entries too
+                if not code or "Code" in code:
+                    continue
+                self.alarms.append(
+                    {
+                        "code": code,
+                        "description": ERRORS.get(code, ERRORS["E999"]),
+                        # Inverter clock: it can drift from the real time
+                        "date": dt_util.utc_from_timestamp(timestamp / 1000),
+                        "timestamp": timestamp,
+                    }
+                )
+            self.alarms.sort(key=lambda alarm: alarm["timestamp"], reverse=True)
 
     @property
     def last_alarm_code(self) -> str | None:
@@ -238,7 +248,7 @@ class AlarmsData:
         return self.alarms[0]["description"] if self.alarms else None
 
     @property
-    def last_alarm_date(self) -> str | None:
+    def last_alarm_date(self) -> datetime | None:
         """Return last alarm date."""
         return self.alarms[0]["date"] if self.alarms else None
 

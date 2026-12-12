@@ -180,6 +180,21 @@ class DeliosCoordinator(DataUpdateCoordinator):
         self._client = DeliosClient(self.hass, self._inverter.host)
         await self._client.login(self._inverter.username, self._inverter.password)
 
+    # Run a request, logging in again once when the token is missing or expired
+    async def _request(self, name: str, request) -> Any:
+        """Run a client request, retrying once after a new login."""
+        try:
+            return await request()
+        except UnauthorizedClient:
+            pass
+        if await self._client.login(self._inverter.username, self._inverter.password):
+            try:
+                return await request()
+            except UnauthorizedClient:
+                pass
+        _LOGGER.error("Unable to retreive %s data", name)
+        return None
+
     def add_entities(
         self,
         async_add_entities: AddEntitiesCallback,
@@ -227,20 +242,11 @@ class DeliosSensorsCoordinator(DeliosCoordinator):
             "alarms": None,
         }
         # sensors
-        try:
-            data["sensors"] = await self._client.sensors()
-        except UnauthorizedClient:
-            _LOGGER.error("Unable to retreive sensors data")
+        data["sensors"] = await self._request("sensors", self._client.sensors)
         # parameters
-        try:
-            data["parameters"] = await self._client.parameters()
-        except UnauthorizedClient:
-            _LOGGER.error("Unable to retreive parameters data")
+        data["parameters"] = await self._request("parameters", self._client.parameters)
         # alarms
-        try:
-            data["alarms"] = await self._client.alarms()
-        except UnauthorizedClient:
-            _LOGGER.error("Unable to retreive alarms data")
+        data["alarms"] = await self._request("alarms", self._client.alarms)
         # return
         return data
 
@@ -266,19 +272,10 @@ class DeliosSystemCoordinator(DeliosCoordinator):
             "alarms": None,
         }
         # status
-        try:
-            data["status"] = await self._client.status()
-        except UnauthorizedClient:
-            _LOGGER.error("Unable to retreive status data")
+        data["status"] = await self._request("status", self._client.status)
         # totalizer
-        try:
-            data["totalizer"] = await self._client.totalizer()
-        except UnauthorizedClient:
-            _LOGGER.error("Unable to retreive totalizer data")
+        data["totalizer"] = await self._request("totalizer", self._client.totalizer)
         # firmware
-        try:
-            data["firmware"] = await self._client.firmware()
-        except UnauthorizedClient:
-            _LOGGER.error("Unable to retreive firmware data")
+        data["firmware"] = await self._request("firmware", self._client.firmware)
         # return
         return data
