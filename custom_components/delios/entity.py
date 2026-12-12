@@ -8,25 +8,25 @@ from enum import Enum
 from typing import Any, Optional
 
 from attr import dataclass
-from .client import (
-    AlarmsData,
-    StatusData,
-    FirmwareData,
-    TotalizerData,
-    SensorsData,
-    ParametersData,
-)
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
     PERCENTAGE,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
-    UnitOfPower,
     UnitOfEnergy,
+    UnitOfPower,
     UnitOfTemperature,
 )
 
+from .client import (
+    AlarmsData,
+    FirmwareData,
+    ParametersData,
+    SensorsData,
+    StatusData,
+    TotalizerData,
+)
 from .inverter import DeliosInverter
 
 _LOGGER = logging.getLogger(__name__)
