@@ -140,9 +140,7 @@ async def configure_user(hass, user_input):
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": "user"}
     )
-    return await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input
-    )
+    return await hass.config_entries.flow.async_configure(result["flow_id"], user_input)
 
 
 async def test_flow_user_create_entry(hass, mock_client, bypass_setup):
@@ -199,9 +197,7 @@ async def test_options_flow_form(hass):
     assert result["type"] == "form"
     assert result["step_id"] == "user"
     assert result["errors"] == {}
-    defaults = {
-        str(key): key.default() for key in result["data_schema"].schema.keys()
-    }
+    defaults = {str(key): key.default() for key in result["data_schema"].schema.keys()}
     assert defaults == {
         CONF_HOST: "192.168.1.107",
         CONF_USERNAME: "user",
