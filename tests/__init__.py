@@ -12,4 +12,5 @@ class FakeClient:
         return True
 
 
+REAL_LOGIN = DeliosClient.login
 DeliosClient.login = FakeClient.fake_login
