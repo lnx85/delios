@@ -21,7 +21,6 @@ from custom_components.delios.const import (
 # pylint: disable=unused-argument
 def auto_enable_custom_integrations(enable_custom_integrations):
     """Auto enable custom integrations."""
-    yield
 
 
 @pytest.fixture
