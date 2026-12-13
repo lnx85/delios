@@ -31,7 +31,6 @@ class DeliosConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Delios config flow."""
 
     VERSION = 1
-    CONNECTION_CLASS = config_entries.CONN_CLASS_LOCAL_POLL
     device = None
     data = {}
 
@@ -51,10 +50,10 @@ class DeliosConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             username_opts["default"] = user_input[CONF_USERNAME]
             password_opts["default"] = user_input[CONF_PASSWORD]
             scan_interval_opts["default"] = int(user_input[CONF_SCAN_INTERVAL])
+            delios = DeliosClient(self.hass, user_input[CONF_HOST])
             if len(user_input[CONF_NAME]) < 3:
                 errors[CONF_NAME] = "name_too_short"
-            delios = DeliosClient(self.hass, user_input[CONF_HOST])
-            if await delios.validate() is not True:
+            elif await delios.validate() is not True:
                 errors[CONF_HOST] = "invalid_device"
             elif (
                 await delios.login(user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
@@ -62,8 +61,6 @@ class DeliosConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ):
                 errors[CONF_USERNAME] = "invalid_username"
                 errors[CONF_PASSWORD] = "invalid_password"
-            elif int(user_input[CONF_SCAN_INTERVAL] < 0):
-                errors[CONF_SCAN_INTERVAL] = "invalid_scan_interval"
             else:
                 unique_id = hashlib.sha1(user_input[CONF_NAME].encode()).hexdigest()
                 await self.async_set_unique_id(unique_id)
@@ -92,15 +89,12 @@ class DeliosConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return OptionsFlowHandler(config_entry)
+        """Return the options flow."""
+        return OptionsFlowHandler()
 
 
 class OptionsFlowHandler(config_entries.OptionsFlow):
     """Delios options flow."""
-
-    def __init__(self, config_entry):
-        """Delios options flow."""
-        self.config_entry = config_entry
 
     async def async_step_init(self, user_input=None):
         """Start options flow."""
@@ -123,8 +117,6 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             ):
                 errors[CONF_USERNAME] = "invalid_username"
                 errors[CONF_PASSWORD] = "invalid_password"
-            elif int(user_input[CONF_SCAN_INTERVAL] < 0):
-                errors[CONF_SCAN_INTERVAL] = "invalid_scan_interval"
             else:
                 return self.async_create_entry(
                     title=config.get(CONF_NAME, ""), data=user_input

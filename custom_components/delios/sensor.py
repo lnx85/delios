@@ -23,7 +23,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Add sensors for passed config_entry in HA."""
-    inverter = inverter_from_data(config_entry.data)
+    inverter = inverter_from_data({**config_entry.data, **config_entry.options})
     hass.data.setdefault(DOMAIN, {})
     if inverter.unique_id not in hass.data[DOMAIN]:
         hass.data[DOMAIN][inverter.unique_id] = {}
