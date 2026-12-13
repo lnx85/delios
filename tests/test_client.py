@@ -86,15 +86,17 @@ async def test_login_errors(hass, aioclient_mock, exc):
 
 async def test_request_without_token(hass):
     """A request before the login is unauthorized."""
+    client = DeliosClient(hass, HOST)
     with pytest.raises(UnauthorizedClient):
-        await DeliosClient(hass, HOST).sensors()
+        await client.sensors()
 
 
 async def test_request_expired_token(hass, aioclient_mock):
     """A 401 answer means the token has expired."""
     aioclient_mock.get(f"{API_URL}dashboard", status=401)
+    client = authorized_client(hass)
     with pytest.raises(UnauthorizedClient):
-        await authorized_client(hass).sensors()
+        await client.sensors()
 
 
 @pytest.mark.parametrize(
