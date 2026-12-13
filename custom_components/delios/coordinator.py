@@ -266,6 +266,21 @@ class DeliosCoordinator(DataUpdateCoordinator):
         _LOGGER.error("Unable to retreive %s data", name)
         return None
 
+    # Create the entity of an attribute and register it in hass.data
+    def _create_entity(
+        self, attribute: DeliosInverterAttribute
+    ) -> DeliosSensor | DeliosBinarySensor:
+        """Create and register the entity of an attribute."""
+        if attribute.type == DeliosEntityType.BINARY_SENSOR:
+            domain = BINARY_SENSOR_DOMAIN
+            entity_class = DeliosBinarySensor
+        else:
+            domain = SENSOR_DOMAIN
+            entity_class = DeliosEnergySensor if attribute.integrate else DeliosSensor
+        entity = entity_class(self, attribute)
+        self.hass.data[DOMAIN][self._inverter.unique_id][domain][attribute.key] = entity
+        return entity
+
     def add_entities(
         self,
         async_add_entities: AddEntitiesCallback,
@@ -273,30 +288,13 @@ class DeliosCoordinator(DataUpdateCoordinator):
     ) -> None:
         """Add entities."""
         if self.entities:
-            entities = []
-            for entity in self.entities:
-                if entity.type == attribute_type:
-                    if entity.type == DeliosEntityType.SENSOR:
-                        self.hass.data[DOMAIN][self._inverter.unique_id][SENSOR_DOMAIN][
-                            entity.key
-                        ] = (DeliosEnergySensor if entity.integrate else DeliosSensor)(
-                            self, entity
-                        )
-                        entities.append(
-                            self.hass.data[DOMAIN][self._inverter.unique_id][
-                                SENSOR_DOMAIN
-                            ][entity.key]
-                        )
-                    elif entity.type == DeliosEntityType.BINARY_SENSOR:
-                        self.hass.data[DOMAIN][self._inverter.unique_id][
-                            BINARY_SENSOR_DOMAIN
-                        ][entity.key] = DeliosBinarySensor(self, entity)
-                        entities.append(
-                            self.hass.data[DOMAIN][self._inverter.unique_id][
-                                BINARY_SENSOR_DOMAIN
-                            ][entity.key]
-                        )
-            async_add_entities(entities)
+            async_add_entities(
+                [
+                    self._create_entity(attribute)
+                    for attribute in self.entities
+                    if attribute.type == attribute_type
+                ]
+            )
 
 
 class DeliosSensorsCoordinator(DeliosCoordinator):
