@@ -88,6 +88,28 @@ At the end of this step, an attempt is made to connect to the device and see if
 it returns any data. When succesfully connected, the device will show up in your
 Home Assistant installation.
 
+## Energy dashboard
+
+The integration provides dedicated sensors for the Home Assistant Energy
+dashboard. The energy sensors are computed by integrating the instantaneous
+power over time (trapezoidal rule) and are restored across restarts, so the
+energy is spread over the right hours of the right day.
+
+| Energy dashboard        | Sensor                     |
+| ----------------------- | -------------------------- |
+| Grid consumption        | `buyed_energy`             |
+| Return to grid          | `injected_energy`          |
+| Solar production        | `photovoltaic_energy`      |
+| Battery: energy in      | `battery_charge_energy`    |
+| Battery: energy out     | `battery_discharge_energy` |
+
+The matching instantaneous power of each direction is also available
+(`buyed_power`, `injected_power`, `battery_charge_power`,
+`battery_discharge_power`, in W).
+
+The existing sensors (`*_power` and the inverter totalizers `*_energy_total`)
+are unchanged.
+
 ## Next steps
 
 1. This component is mostly unit-tested thanks to the upstream project, but there are a few more to complete.

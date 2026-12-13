@@ -53,6 +53,7 @@ class DeliosInverterAttribute:
     suggested_display_precision: Optional[int] = None
     value: Callable[[Any], Any] = lambda v: v
     attributes: dict[str, Callable[[Any], Any]] = {}
+    integrate: bool = False
 
 
 class HelperFilterRangeType(Enum):
@@ -71,6 +72,63 @@ class HelperFilterEntity:
     range: Optional[HelperFilterRangeType] = None
     type: Optional[DeliosEntityType] = None
 
+
+# Read an instantaneous power in watts from the sensors data
+def _power(data: Any, name: str) -> float | None:
+    if isinstance(data, dict) and isinstance(data.get("sensors"), SensorsData):
+        return data["sensors"].get(name) * 1000
+    return None
+
+
+# Build a reader of one direction of a signed power, clamped to zero
+def _power_flow(name: str, sign: int) -> Callable[[Any], float | None]:
+    def value(data: Any) -> float | None:
+        power = _power(data, name)
+        return None if power is None else max(0.0, sign * power)
+
+    return value
+
+
+# Build the power sensor of one direction of a signed power
+def _power_flow_sensor(key: str, name: str, value: Callable) -> DeliosInverterAttribute:
+    return DeliosInverterAttribute(
+        type=DeliosEntityType.SENSOR,
+        key=f"{key}_power",
+        name=f"{name} Power",
+        state_class=SensorStateClass.MEASUREMENT,
+        device_class=SensorDeviceClass.POWER,
+        unit_of_measurement=UnitOfPower.WATT,
+        value=value,
+    )
+
+
+# Build the energy sensor integrating a power over time
+def _energy_sensor(key: str, name: str, value: Callable) -> DeliosInverterAttribute:
+    return DeliosInverterAttribute(
+        type=DeliosEntityType.SENSOR,
+        key=f"{key}_energy",
+        name=f"{name} Energy",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        device_class=SensorDeviceClass.ENERGY,
+        unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=3,
+        value=value,
+        integrate=True,
+    )
+
+
+# PowerBatt > 0 is battery discharge, PowerGrid > 0 is power bought from the grid
+POWER_FLOWS: list[tuple[str, str, Callable[[Any], float | None]]] = [
+    ("battery_charge", "Battery Charge", _power_flow("PowerBatt", -1)),
+    ("battery_discharge", "Battery Discharge", _power_flow("PowerBatt", 1)),
+    ("buyed", "Buyed", _power_flow("PowerGrid", 1)),
+    ("injected", "Injected", _power_flow("PowerGrid", -1)),
+]
+
+ENERGY_FLOWS: list[tuple[str, str, Callable[[Any], float | None]]] = [
+    ("photovoltaic", "Photovoltaic", _power_flow("PowerPV", 1)),
+    *POWER_FLOWS,
+]
 
 SENSORS: list[DeliosInverterAttribute] = [
     DeliosInverterAttribute(
@@ -449,6 +507,8 @@ SENSORS: list[DeliosInverterAttribute] = [
             ),
         },
     ),
+    *(_power_flow_sensor(*flow) for flow in POWER_FLOWS),
+    *(_energy_sensor(*flow) for flow in ENERGY_FLOWS),
 ]
 
 SETTINGS: list[DeliosEntityType] = [

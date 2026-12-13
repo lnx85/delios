@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.binary_sensor import DOMAIN as BINARY_SENSOR_DOMAIN
@@ -12,7 +12,11 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
-from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
+from homeassistant.components.sensor import (
+    RestoreSensor,
+    SensorEntity,
+    SensorEntityDescription,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -20,9 +24,10 @@ from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
 )
+from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from .client import DeliosClient, UnauthorizedClient
+from .client import DeliosClient, InvalidAttribute, UnauthorizedClient
 from .const import DOMAIN, SYSTEM_UPDATE_INTERVAL
 from .entity import SENSORS, SETTINGS, DeliosEntityType, DeliosInverterAttribute
 from .inverter import DeliosInverter
@@ -31,6 +36,9 @@ _LOGGER = logging.getLogger(__name__)
 
 ENTITY_ID_SENSOR_FORMAT = SENSOR_DOMAIN + ".{}_{}"
 ENTITY_ID_BINARY_SENSOR_FORMAT = BINARY_SENSOR_DOMAIN + ".{}_{}"
+
+# Longest gap between two power readings still integrated into the energy
+ENERGY_MAX_GAP = timedelta(minutes=10)
 
 
 class DeliosBinarySensor(CoordinatorEntity, BinarySensorEntity):
@@ -151,6 +159,69 @@ class DeliosSensor(CoordinatorEntity, SensorEntity):
             pass
 
 
+class DeliosEnergySensor(DeliosSensor, RestoreSensor):
+    """Delios energy sensor integrating a power (W) over time into kWh."""
+
+    def __init__(
+        self, coordinator: DeliosCoordinator, attribute: DeliosInverterAttribute
+    ) -> None:
+        """Initialize energy sensor."""
+
+        super().__init__(coordinator, attribute)
+        self._energy = 0.0
+        self._last_power: float | None = None
+        self._last_update: datetime | None = None
+
+    @property
+    def native_value(self) -> float:
+        """Return the accumulated energy."""
+
+        return self._energy
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the accumulated energy."""
+
+        await super().async_added_to_hass()
+        last_data = await self.async_get_last_sensor_data()
+        if last_data is not None and last_data.native_value is not None:
+            try:
+                self._energy = float(last_data.native_value)
+            except (TypeError, ValueError):
+                self._energy = 0.0
+        self._integrate()
+
+    def _power(self) -> float | None:
+        """Return the current power, if available."""
+
+        try:
+            return self._attribute.value(self.coordinator.data)
+        except (KeyError, TypeError, ValueError, InvalidAttribute):
+            return None
+
+    def _integrate(self) -> None:
+        """Add the energy since the last reading using the trapezoidal rule."""
+
+        now = dt_util.utcnow()
+        power = self._power()
+        if (
+            power is not None
+            and self._last_power is not None
+            and self._last_update is not None
+            and now - self._last_update <= ENERGY_MAX_GAP
+        ):
+            hours = (now - self._last_update).total_seconds() / 3600
+            self._energy += (power + self._last_power) / 2 * hours / 1000
+        self._last_power = power
+        self._last_update = now if power is not None else None
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Handle updated data from the coordinator."""
+
+        self._integrate()
+        self.async_write_ha_state()
+
+
 class DeliosCoordinator(DataUpdateCoordinator):
     """Delios coordinator."""
 
@@ -195,6 +266,21 @@ class DeliosCoordinator(DataUpdateCoordinator):
         _LOGGER.error("Unable to retreive %s data", name)
         return None
 
+    # Create the entity of an attribute and register it in hass.data
+    def _create_entity(
+        self, attribute: DeliosInverterAttribute
+    ) -> DeliosSensor | DeliosBinarySensor:
+        """Create and register the entity of an attribute."""
+        if attribute.type == DeliosEntityType.BINARY_SENSOR:
+            domain = BINARY_SENSOR_DOMAIN
+            entity_class = DeliosBinarySensor
+        else:
+            domain = SENSOR_DOMAIN
+            entity_class = DeliosEnergySensor if attribute.integrate else DeliosSensor
+        entity = entity_class(self, attribute)
+        self.hass.data[DOMAIN][self._inverter.unique_id][domain][attribute.key] = entity
+        return entity
+
     def add_entities(
         self,
         async_add_entities: AddEntitiesCallback,
@@ -202,28 +288,13 @@ class DeliosCoordinator(DataUpdateCoordinator):
     ) -> None:
         """Add entities."""
         if self.entities:
-            entities = []
-            for entity in self.entities:
-                if entity.type == attribute_type:
-                    if entity.type == DeliosEntityType.SENSOR:
-                        self.hass.data[DOMAIN][self._inverter.unique_id][SENSOR_DOMAIN][
-                            entity.key
-                        ] = DeliosSensor(self, entity)
-                        entities.append(
-                            self.hass.data[DOMAIN][self._inverter.unique_id][
-                                SENSOR_DOMAIN
-                            ][entity.key]
-                        )
-                    elif entity.type == DeliosEntityType.BINARY_SENSOR:
-                        self.hass.data[DOMAIN][self._inverter.unique_id][
-                            BINARY_SENSOR_DOMAIN
-                        ][entity.key] = DeliosBinarySensor(self, entity)
-                        entities.append(
-                            self.hass.data[DOMAIN][self._inverter.unique_id][
-                                BINARY_SENSOR_DOMAIN
-                            ][entity.key]
-                        )
-            async_add_entities(entities)
+            async_add_entities(
+                [
+                    self._create_entity(attribute)
+                    for attribute in self.entities
+                    if attribute.type == attribute_type
+                ]
+            )
 
 
 class DeliosSensorsCoordinator(DeliosCoordinator):
